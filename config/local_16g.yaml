@@ -1,0 +1,17 @@
+# 16 GB memory preset. Values here override config/base.yaml.
+# Keep serialization, streaming, and small batches to avoid OOM.
+sim:
+  num_envs: 1
+  vectorized: false
+
+rollout:
+  write_chunk_size: 500
+  keep_in_memory: false
+
+data:
+  num_workers: 0
+  prefetch_factor: null
+
+trainer:
+  batch_size: 32
+  gradient_checkpointing: true

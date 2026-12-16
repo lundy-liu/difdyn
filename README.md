@@ -33,6 +33,8 @@ Install the environment first, then run the test suite:
 uv run pytest -q
 ```
 
-## Open source
+## Open source and distribution
 
 DifDyn is open source and runs locally: no account, cloud service, or external labeled dataset is required. The project is distributed under the Apache License 2.0. See [LICENSE](LICENSE) for the full terms.
+
+The open-source core is distributed through GitHub Releases (source archives and changelogs), PyPI (`pip install difdyn`, providing the `difdyn` CLI), container images, and an online documentation site covering installation, configuration, and examples. Releases follow Semantic Versioning.

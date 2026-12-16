@@ -1,0 +1,21 @@
+# High-memory preset. Values here override config/base.yaml.
+# Reserved switches (vectorized, distributed, latent encoder, diffusion) stay off until implemented.
+sim:
+  num_envs: 16
+  vectorized: false
+
+rollout:
+  write_chunk_size: 2000
+  keep_in_memory: false
+
+data:
+  num_workers: 4
+  prefetch_factor: 2
+
+model:
+  hidden_dim: 512
+  num_layers: 4
+
+trainer:
+  batch_size: 128
+  gradient_checkpointing: false
