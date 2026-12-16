@@ -8,6 +8,8 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any, Mapping, Union, get_args, get_origin, get_type_hints
 
+from .validator import validate_config
+
 ENV_PREFIX = "DIFDYN_"
 ENV_SEPARATOR = "__"
 
@@ -267,12 +269,14 @@ def load_config(
     for dotted_key, value in layers.items():
         _set_path(merged, dotted_key, value)
 
-    return Config(
+    config = Config(
         **{
             name: _build_section(cls, merged.get(name, {}), name)
             for name, cls in SECTION_TYPES.items()
         }
     )
+    validate_config(config)
+    return config
 
 
 __all__ = [
