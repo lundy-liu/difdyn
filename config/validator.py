@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .config_loader import Config
 
-SUPPORTED_BACKENDS = {"genesis", "brax", "difftaichi"}
+SUPPORTED_BACKENDS = {"genesis", "brax", "difftaichi", "toy"}
 VECTORIZED_BACKENDS: set[str] = set()
 
 SCENE_DIMENSIONS: dict[str, tuple[int, int]] = {
