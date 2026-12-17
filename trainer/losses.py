@@ -47,9 +47,22 @@ def _physics_residual(
     context: dict[str, Any],
 ) -> Tensor:
     env = context.get("env")
+    normalizer = context.get("normalizer")
+
+    state = batch["state"]
+    action = batch["action"]
+    pred_state = pred
+    if normalizer is not None:
+        raw = normalizer.inverse_transform(
+            {"state": state, "action": action, "next_state": pred_state}
+        )
+        state = raw["state"]
+        action = raw["action"]
+        pred_state = raw["next_state"]
+
     if env is not None:
         with torch.no_grad():
-            _, aux = env.differentiable_step(batch["state"], batch["action"])
+            _, aux = env.differentiable_step(state, action)
         if "acceleration" not in aux:
             raise KeyError("Environment aux must provide 'acceleration'")
         expected = aux["acceleration"]
@@ -59,7 +72,7 @@ def _physics_residual(
         expected = batch["physics_residual"]
 
     implied = _implied_acceleration(
-        batch["state"], pred, context["dt"], expected.shape[-1]
+        state, pred_state, context["dt"], expected.shape[-1]
     )
     return F.mse_loss(implied, expected)
 
@@ -107,12 +120,14 @@ class CombinedLoss(nn.Module):
         config: Config,
         *,
         env: SimEnv | None = None,
+        normalizer: Any | None = None,
         extra_losses: Mapping[str, tuple[float, LossFn]] | None = None,
     ) -> None:
         super().__init__()
         self.context: dict[str, Any] = {
             "config": config,
             "env": env,
+            "normalizer": normalizer,
             "dt": config.sim.dt,
         }
         self.components: dict[str, tuple[float, LossFn]] = {
