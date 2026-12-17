@@ -65,6 +65,7 @@ class Trainer:
         self.grad_clip = float(config.trainer.grad_clip)
         self.gradient_checkpointing = bool(config.trainer.gradient_checkpointing)
         self.history: list[dict[str, float]] = []
+        self.prediction_sample: dict[str, list[float]] | None = None
 
         if normalizer is not None:
             self.loss_fn.context["normalizer"] = normalizer
@@ -98,6 +99,13 @@ class Trainer:
                 pred, uncertainty = self._forward(batch["state"], batch["action"])
                 total, parts = self.loss_fn(batch, pred, uncertainty)
 
+                if self.prediction_sample is None or (epoch == epochs and batches == 0):
+                    with torch.no_grad():
+                        self.prediction_sample = {
+                            "target": batch["next_state"][:64].detach().cpu().tolist(),
+                            "pred": pred[:64].detach().cpu().tolist(),
+                        }
+
                 self.optimizer.zero_grad(set_to_none=True)
                 total.backward()
                 if self.grad_clip > 0:
@@ -129,6 +137,17 @@ class Trainer:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(
             json.dumps(self.history, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        return target
+
+    def save_prediction_sample(self, path: str | Path) -> Path:
+        if self.prediction_sample is None:
+            raise RuntimeError("Train before saving a prediction sample")
+
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(self.prediction_sample, indent=2), encoding="utf-8"
         )
         return target
 

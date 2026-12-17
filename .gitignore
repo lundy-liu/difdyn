@@ -79,6 +79,8 @@ ipython_config.py
 Thumbs.db
 Desktop.ini
 
-# Project-specific: docs and tests are not tracked
+# Project-specific: local docs, tests, and generated data are not tracked
 docs/
 tests/
+datasets/
+runs/
