@@ -95,13 +95,25 @@ class StreamingLoader:
         config: Config,
         *,
         dataset_dir: str | Path | None = None,
+        chunk_paths: list[Path] | None = None,
         batch_size: int | None = None,
     ) -> None:
-        self.dataset_dir = (
-            Path(dataset_dir)
-            if dataset_dir is not None
-            else Path(config.data.dataset_dir)
-        )
+        if dataset_dir is not None and chunk_paths is not None:
+            raise ValueError("Specify either dataset_dir or chunk_paths, not both")
+
+        if chunk_paths is not None:
+            if not chunk_paths:
+                raise ValueError("chunk_paths must not be empty")
+            self.chunk_paths = list(chunk_paths)
+            self.dataset_dir = self.chunk_paths[0].parent
+        else:
+            self.dataset_dir = (
+                Path(dataset_dir)
+                if dataset_dir is not None
+                else Path(config.data.dataset_dir)
+            )
+            self.chunk_paths = _list_chunk_paths(self.dataset_dir)
+
         self.batch_size = (
             batch_size if batch_size is not None else config.trainer.batch_size
         )
@@ -120,8 +132,6 @@ class StreamingLoader:
             raise ValueError(
                 f"data.prefetch_factor must be >= 1, got {self.prefetch_factor}"
             )
-
-        self.chunk_paths = _list_chunk_paths(self.dataset_dir)
 
     def iter_batches(self) -> Iterator[dict[str, torch.Tensor]]:
         dataset = ChunkIterableDataset(self.chunk_paths)
