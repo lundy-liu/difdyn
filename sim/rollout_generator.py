@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 import torch
+
+from runtime import OutOfMemoryGuidanceError, is_oom_error, oom_guidance
 
 from .actions import ActionSampler
 from .base_env import Action, Aux, SimEnv, State
@@ -14,12 +17,24 @@ if TYPE_CHECKING:
     from config.config_loader import Config
 
 
+DEFAULT_MAX_ABS_STATE = 1e6
+
+
 def _extract_physics_residual(aux: Mapping[str, Any]) -> Any:
     for key in ("physics_residual", "residual", "acceleration"):
         if key in aux:
             return aux[key]
     raise KeyError(
         "Environment aux must provide 'physics_residual', 'residual', or 'acceleration'"
+    )
+
+
+def _is_exploded(value: Any, limit: float) -> bool:
+    tensor = torch.as_tensor(value).detach()
+    if tensor.numel() == 0:
+        return False
+    return not bool(torch.isfinite(tensor).all()) or bool(
+        tensor.abs().max() > limit
     )
 
 
@@ -36,7 +51,13 @@ class RolloutGenerator:
         config: Config,
         env: SimEnv,
         sampler: ActionSampler | None = None,
+        *,
+        max_abs_state: float = DEFAULT_MAX_ABS_STATE,
     ) -> None:
+        if max_abs_state <= 0:
+            raise ValueError(
+                f"max_abs_state must be positive, got {max_abs_state}"
+            )
         if config.sim.vectorized:
             raise NotImplementedError(
                 "Vectorized rollout is reserved and not implemented in the MVP; "
@@ -57,6 +78,7 @@ class RolloutGenerator:
         self.env = env
         self.max_steps = config.rollout.max_steps
         self.chunk_size = config.rollout.write_chunk_size
+        self.max_abs_state = float(max_abs_state)
         self.sampler = sampler if sampler is not None else ActionSampler.from_config(config)
 
         env_action_dim = getattr(env, "action_dim", None)
@@ -82,13 +104,27 @@ class RolloutGenerator:
             generator = torch.Generator(device=self.sampler.low.device)
             generator.manual_seed(seed)
 
-        for _ in range(num_trajectories):
-            yield from self._generate_trajectory(generator)
+        try:
+            for trajectory_index in range(num_trajectories):
+                yield from self._generate_trajectory(generator, trajectory_index)
+        except Exception as exc:
+            if is_oom_error(exc):
+                raise OutOfMemoryGuidanceError(oom_guidance(self.config)) from exc
+            raise
 
     def _generate_trajectory(
-        self, generator: torch.Generator | None
+        self, generator: torch.Generator | None, trajectory_index: int
     ) -> Iterator[dict[str, torch.Tensor]]:
         state: State = self.env.reset()
+        if _is_exploded(state, self.max_abs_state):
+            warnings.warn(
+                f"Numerical explosion in trajectory {trajectory_index} at reset; "
+                "skipping the trajectory.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            return
+
         timesteps: list[torch.Tensor] = []
         states: list[torch.Tensor] = []
         actions: list[torch.Tensor] = []
@@ -100,6 +136,22 @@ class RolloutGenerator:
             with torch.no_grad():
                 next_state, aux = self.env.differentiable_step(state, action)
             residual = _extract_physics_residual(aux)
+
+            if _is_exploded(next_state, self.max_abs_state) or _is_exploded(
+                residual, self.max_abs_state
+            ):
+                warnings.warn(
+                    f"Numerical explosion in trajectory {trajectory_index} at step "
+                    f"{step}; truncating after {len(states)} valid steps "
+                    f"(limit={self.max_abs_state:g}).",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+                if states:
+                    yield self._build_chunk(
+                        timesteps, states, actions, next_states, residuals
+                    )
+                return
 
             timesteps.append(
                 torch.tensor(step, dtype=torch.long, device=action.device)

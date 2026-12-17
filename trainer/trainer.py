@@ -12,6 +12,14 @@ from typing import TYPE_CHECKING
 import torch
 from torch.utils.checkpoint import checkpoint
 
+from runtime import (
+    OutOfMemoryGuidanceError,
+    UnstableGradientError,
+    gradient_guidance,
+    is_oom_error,
+    oom_guidance,
+)
+
 if TYPE_CHECKING:
     from config.config_loader import Config
     from data.normalizer import Normalizer
@@ -87,6 +95,21 @@ class Trainer:
         if epochs < 1:
             raise ValueError(f"num_epochs must be >= 1, got {epochs}")
 
+        try:
+            return self._train_epochs(epochs)
+        except Exception as exc:
+            if is_oom_error(exc):
+                raise OutOfMemoryGuidanceError(oom_guidance(self.config)) from exc
+            raise
+
+    def _gradients_are_finite(self) -> bool:
+        return all(
+            bool(torch.isfinite(param.grad).all())
+            for param in self.model.parameters()
+            if param.grad is not None
+        )
+
+    def _train_epochs(self, epochs: int) -> list[dict[str, float]]:
         for epoch in range(1, epochs + 1):
             self.model.train()
             totals: dict[str, float] = defaultdict(float)
@@ -107,11 +130,19 @@ class Trainer:
                         }
 
                 self.optimizer.zero_grad(set_to_none=True)
+                if not bool(torch.isfinite(total)):
+                    raise UnstableGradientError(gradient_guidance(self.config))
                 total.backward()
+                if not self._gradients_are_finite():
+                    self.optimizer.zero_grad(set_to_none=True)
+                    raise UnstableGradientError(gradient_guidance(self.config))
                 if self.grad_clip > 0:
-                    torch.nn.utils.clip_grad_norm_(
+                    grad_norm = torch.nn.utils.clip_grad_norm_(
                         self.model.parameters(), self.grad_clip
                     )
+                    if not bool(torch.isfinite(grad_norm)):
+                        self.optimizer.zero_grad(set_to_none=True)
+                        raise UnstableGradientError(gradient_guidance(self.config))
                 self.optimizer.step()
 
                 totals["loss"] += float(total.detach())
