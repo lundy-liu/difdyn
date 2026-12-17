@@ -33,15 +33,15 @@ def single_step_mse(
     return float(error)
 
 
-def open_loop_rollout_error(
+def open_loop_error_curve(
     model: BaseDynModel,
     env: SimEnv,
     initial_states: Tensor,
     actions: Tensor,
     steps: int,
     normalizer: Any | None = None,
-) -> float:
-    """Autoregressive open-loop error against simulator rollouts.
+) -> list[float]:
+    """Per-step autoregressive open-loop error against simulator rollouts.
 
     ``actions`` has shape ``(time, action_dim)`` or ``(batch, time, action_dim)``.
     The model is fed its own previous prediction at every step.
@@ -93,6 +93,21 @@ def open_loop_rollout_error(
             true_state = true_next
 
     model.train(was_training)
+    return errors
+
+
+def open_loop_rollout_error(
+    model: BaseDynModel,
+    env: SimEnv,
+    initial_states: Tensor,
+    actions: Tensor,
+    steps: int,
+    normalizer: Any | None = None,
+) -> float:
+    """Mean autoregressive open-loop error over ``steps``."""
+    errors = open_loop_error_curve(
+        model, env, initial_states, actions, steps, normalizer
+    )
     return sum(errors) / len(errors)
 
 
@@ -197,6 +212,7 @@ def uncertainty_calibration(
 
 __all__ = [
     "single_step_mse",
+    "open_loop_error_curve",
     "open_loop_rollout_error",
     "contact_event_error",
     "uncertainty_calibration",
