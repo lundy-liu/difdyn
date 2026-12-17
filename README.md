@@ -12,28 +12,6 @@ DifDyn trains physics-constrained dynamics models from differentiable simulation
 - Loads exported models without the trainer, dataset, or simulator.
 - Includes an MPC demo and a Streamlit dashboard.
 
-## Requirements
-
-- Python `>=3.13`
-- `uv`
-- Unix-like OS
-- `local_16g.yaml` targets a 16 GB machine
-- Dependencies are managed in `pyproject.toml`
-
-## Install
-
-```bash
-git clone <your-repository-url>
-cd difdyn
-uv sync
-```
-
-Verify installation:
-
-```bash
-uv run pytest -q
-```
-
 ## Use
 
 Run the full end-to-end flow:
